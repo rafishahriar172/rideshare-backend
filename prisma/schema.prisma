@@ -1,0 +1,462 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  borrower
+  renter
+  driver
+  admin
+  super_admin
+}
+
+enum VehicleType {
+  sedan
+  suv
+  hatchback
+  truck
+  motorcycle
+}
+
+enum FuelType {
+  petrol
+  diesel
+  electric
+  hybrid
+}
+
+enum Transmission {
+  manual
+  automatic
+}
+
+enum BookingStatus {
+  pending
+  accepted
+  rejected
+  cancelled
+  active
+  completed
+  expired
+}
+
+enum NegotiationStatus {
+  open
+  accepted
+  declined
+  expired
+  cancelled
+}
+
+enum PaymentStatus {
+  requires_payment
+  processing
+  succeeded
+  failed
+  refunded
+  cancelled
+  partially_refunded
+}
+
+enum PayoutStatus {
+  pending
+  processing
+  paid
+  failed
+}
+
+enum DocumentType {
+  registration
+  insurance
+  fitness
+  other
+}
+
+enum NotificationType {
+  booking
+  message
+  payment
+  system
+  reminder
+}
+
+enum DisputeStatus {
+  open
+  in_review
+  resolved
+  dismissed
+}
+
+model User {
+  id             String    @id @default(uuid())
+  email          String?   @unique
+  phone          String?   @unique
+  password_hash  String?
+  first_name     String
+  last_name      String
+  profile_image  String?
+  date_of_birth  DateTime?
+  address_line   String?
+  city           String?
+  country        String?   @default("Bangladesh")
+  license_number String?
+  is_verified    Boolean   @default(false)
+  is_active      Boolean   @default(true)
+  rating         Float     @default(0.0)
+  total_ratings  Int       @default(0)
+  googleId          String?   @unique
+  lastLoginAt       DateTime?
+  loginAttempts     Int       @default(0)
+  lockedUntil       DateTime?
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  roles             UserRoleMap[]
+  authProviders     AuthProvider[]
+  refreshTokens     RefreshToken[]
+  otpCodes          OtpCode[]
+  vehicles          Vehicle[]         @relation("VehicleOwner")
+  bookingsBorrowed  Booking[]         @relation("BookingBorrower")
+  bookingsOwned     Booking[]         @relation("BookingOwner")
+  messages          Message[]         @relation("MessageSender")
+  notifications     Notification[]
+  payouts           Payout[]          @relation("PayoutRecipient")
+  reviews           Review[]          @relation("ReviewReviewer")
+  disputes          Dispute[]         @relation("DisputeRaisedBy")
+  verifiedDocuments VehicleDocument[] @relation("VehicleDocumentVerifier")
+
+  paymentsMade     Payment[] @relation("PaymentPayer")
+  paymentsReceived Payment[] @relation("PaymentPayee")
+
+  // back-relations added
+  cancelledBookings  Booking[]           @relation("BookingCancelledBy")
+  bookingEvents      BookingEvent[]
+  negotiationOffers  NegotiationOffer[]  @relation("OfferProposer")
+  createdThreads     Thread[]            @relation("ThreadCreator")
+  threadParticipants ThreadParticipant[]
+}
+
+model UserRoleMap {
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  role   UserRole
+
+  @@id([userId, role])
+}
+
+model AuthProvider {
+  id               String    @id @default(uuid())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String
+  provider         String
+  provider_user_id String
+  access_token     String?
+  refresh_token    String?
+  expires_at       DateTime?
+  created_at       DateTime  @default(now())
+
+  @@unique([provider, provider_user_id])
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  token_hash String   @unique
+  created_at DateTime @default(now())
+  expires_at DateTime
+  revoked    Boolean  @default(false)
+}
+
+model OtpCode {
+  id          String    @id @default(uuid())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  channel     String
+  purpose     String
+  code        String
+  expires_at  DateTime
+  consumed_at DateTime?
+  created_at  DateTime  @default(now())
+}
+
+model Vehicle {
+  id            String       @id @default(uuid())
+  owner         User         @relation("VehicleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerId       String
+  make          String
+  model         String
+  year          Int
+  color         String?
+  license_plate String       @unique
+  vehicle_type  VehicleType
+  fuel          FuelType
+  transmission  Transmission
+  seats         Int
+  lat           Float
+  lng           Float
+  address_line  String?
+  city          String?
+  price_per_day Float
+  price_per_km  Float?
+  description   String?
+  features      Json?
+  is_active     Boolean      @default(true)
+  rating        Float        @default(0.0)
+  total_ratings Int          @default(0)
+  created_at    DateTime     @default(now())
+  updated_at    DateTime     @updatedAt
+
+  photos       VehiclePhoto[]
+  documents    VehicleDocument[]
+  availability AvailabilityBlock[]
+  bookings     Booking[]
+  reviews      Review[]            @relation("ReviewVehicle")
+}
+
+model VehiclePhoto {
+  id         String   @id @default(uuid())
+  vehicle    Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  vehicleId  String
+  url        String
+  is_primary Boolean  @default(false)
+  sort_order Int?
+  created_at DateTime @default(now())
+}
+
+model VehicleDocument {
+  id           String       @id @default(uuid())
+  vehicle      Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  vehicleId    String
+  doc_type     DocumentType
+  url          String
+  verified     Boolean      @default(false)
+  verified_by  User?        @relation("VehicleDocumentVerifier", fields: [verifiedById], references: [id])
+  verifiedById String?
+  verified_at  DateTime?
+  uploaded_at  DateTime     @default(now())
+}
+
+model AvailabilityBlock {
+  id         String   @id @default(uuid())
+  vehicle    Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  vehicleId  String
+  starts_at  DateTime
+  ends_at    DateTime
+  kind       String   @default("blocked")
+  note       String?
+  created_at DateTime @default(now())
+}
+
+model Booking {
+  id                     String        @id @default(uuid())
+  vehicle                Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  vehicleId              String
+  owner                  User          @relation("BookingOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  ownerId                String
+  borrower               User          @relation("BookingBorrower", fields: [borrowerId], references: [id], onDelete: Restrict)
+  borrowerId             String
+  start_at               DateTime
+  end_at                 DateTime
+  pickup_address         String?
+  dropoff_address        String?
+  pickup_lat             Float?
+  pickup_lng             Float?
+  dropoff_lat            Float?
+  dropoff_lng            Float?
+  estimated_km           Float?
+  price_per_day_snapshot Float
+  price_per_km_snapshot  Float?
+  dynamic_multiplier     Float         @default(1.0)
+  negotiated_amount      Float         @default(0.0)
+  subtotal               Float
+  fees                   Float         @default(0.0)
+  total_amount           Float
+  currency               String        @default("BDT")
+  status                 BookingStatus @default(pending)
+  cancel_reason          String?
+  cancelled_by           User?         @relation("BookingCancelledBy", fields: [cancelledById], references: [id])
+  cancelledById          String?
+  created_at             DateTime      @default(now())
+  updated_at             DateTime      @updatedAt
+
+  events       BookingEvent[]
+  negotiations NegotiationOffer[]
+  payments     Payment[]
+  reviews      Review[]
+  disputes     Dispute[]
+  threads      Thread[]
+  payouts      Payout[]
+}
+
+model BookingEvent {
+  id         String         @id @default(uuid())
+  booking    Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId  String
+  actor      User?          @relation(fields: [actorId], references: [id])
+  actorId    String?
+  event      String
+  old_status BookingStatus?
+  new_status BookingStatus?
+  note       String?
+  created_at DateTime       @default(now())
+}
+
+model NegotiationOffer {
+  id             String            @id @default(uuid())
+  booking        Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId      String
+  proposer       User              @relation("OfferProposer", fields: [proposerId], references: [id], onDelete: Cascade)
+  proposerId     String
+  proposed_total Float
+  message        String?
+  status         NegotiationStatus @default(open)
+  decided_at     DateTime?
+  created_at     DateTime          @default(now())
+}
+
+model Thread {
+  id          String   @id @default(uuid())
+  booking     Booking? @relation(fields: [bookingId], references: [id])
+  bookingId   String?
+  created_by  User     @relation("ThreadCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdById String
+  created_at  DateTime @default(now())
+
+  participants ThreadParticipant[]
+  messages     Message[]
+}
+
+model ThreadParticipant {
+  thread   Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  threadId String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String
+
+  @@id([threadId, userId])
+}
+
+model Message {
+  id             String   @id @default(uuid())
+  thread         Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  threadId       String
+  sender         User?    @relation("MessageSender", fields: [senderId], references: [id])
+  senderId       String?
+  body           String?
+  attachment_url String?
+  is_read        Boolean  @default(false)
+  created_at     DateTime @default(now())
+}
+
+model Notification {
+  id         String           @id @default(uuid())
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  type       NotificationType
+  title      String
+  body       String?
+  data       Json?
+  is_read    Boolean          @default(false)
+  created_at DateTime         @default(now())
+}
+
+model Payment {
+  id                  String        @id @default(uuid())
+  booking             Booking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  bookingId           String
+  payer               User          @relation("PaymentPayer", fields: [payerId], references: [id], onDelete: Restrict)
+  payerId             String
+  payee               User          @relation("PaymentPayee", fields: [payeeId], references: [id], onDelete: Restrict)
+  payeeId             String
+  provider            String
+  provider_payment_id String?
+  amount              Float
+  currency            String        @default("BDT")
+  status              PaymentStatus @default(requires_payment)
+  refundable          Boolean       @default(true)
+  created_at          DateTime      @default(now())
+  updated_at          DateTime      @updatedAt
+
+  refunds Refund[]
+}
+
+model Refund {
+  id         String        @id @default(uuid())
+  payment    Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  paymentId  String
+  amount     Float
+  reason     String?
+  status     PaymentStatus @default(refunded)
+  created_at DateTime      @default(now())
+}
+
+model Payout {
+  id                 String       @id @default(uuid())
+  booking            Booking?     @relation(fields: [bookingId], references: [id])
+  bookingId          String?
+  recipient          User         @relation("PayoutRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  recipientId        String
+  amount             Float
+  currency           String       @default("BDT")
+  status             PayoutStatus @default(pending)
+  provider           String?
+  provider_payout_id String?
+  created_at         DateTime     @default(now())
+  updated_at         DateTime     @updatedAt
+}
+
+model Review {
+  id          String   @id @default(uuid())
+  booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId   String
+  target_type String
+  target_id   String
+  reviewer    User     @relation("ReviewReviewer", fields: [reviewerId], references: [id], onDelete: Cascade)
+  reviewerId  String
+  rating      Int
+  comment     String?
+  created_at  DateTime @default(now())
+
+  vehicle   Vehicle? @relation("ReviewVehicle", fields: [vehicleId], references: [id])
+  vehicleId String?
+}
+
+model Dispute {
+  id         String        @id @default(uuid())
+  booking    Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  bookingId  String
+  raised_by  User          @relation("DisputeRaisedBy", fields: [raisedById], references: [id], onDelete: Restrict)
+  raisedById String
+  issue      String
+  status     DisputeStatus @default(open)
+  created_at DateTime      @default(now())
+  updated_at DateTime      @updatedAt
+}
+
+model AuditLog {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String?   @db.Uuid
+  action      String
+  entity      String
+  entityId    String?
+  oldValues   Json?
+  newValues   Json?
+  ipAddress   String?
+  userAgent   String?
+  
+  createdAt   DateTime  @default(now())
+  
+  @@map("audit_logs")
+}
